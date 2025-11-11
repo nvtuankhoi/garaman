@@ -19,15 +19,14 @@ public abstract class DAO {
                 throw new RuntimeException("db.properties not found in classpath");
             }
             props.load(in);
-            String driver = props.getProperty("jdbc.driver");
-            URL = props.getProperty("jdbc.url");
-            USERNAME = props.getProperty("jdbc.username");
-            PASSWORD = props.getProperty("jdbc.password");
-            if (driver != null && !driver.isEmpty()) {
-                Class.forName(driver);
-            }
+            URL = props.getProperty("db.url");
+            USERNAME = props.getProperty("db.username");
+            PASSWORD = props.getProperty("db.password");
+
+            // Load MySQL driver
+            Class.forName("com.mysql.cj.jdbc.Driver");
         } catch (IOException | ClassNotFoundException e) {
-            throw new RuntimeException("Failed to initialize JDBC", e);
+            throw new RuntimeException("Failed to initialize database configuration", e);
         }
     }
 

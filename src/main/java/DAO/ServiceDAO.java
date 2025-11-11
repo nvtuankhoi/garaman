@@ -1,51 +1,97 @@
 package DAO;
 
 import model.Service;
-
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
 public class ServiceDAO extends DAO {
-    public List<Service> searchByName(String keyword) throws SQLException {
-        List<Service> list = new ArrayList<>();
-        String sql = "SELECT id, name, price, des, time FROM tblService WHERE name LIKE ? ORDER BY name LIMIT 100";
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+
+    // Tìm kiếm dịch vụ theo tên
+    public List<Service> searchByName(String keyword) {
+        List<Service> services = new ArrayList<>();
+        String sql = "SELECT * FROM tblService WHERE name LIKE ? ORDER BY name";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, "%" + keyword + "%");
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Time t = rs.getTime("time");
-                    Service s = new Service(
-                            rs.getInt("id"),
-                            rs.getString("name"),
-                            rs.getBigDecimal("price"),
-                            rs.getString("des"),
-                            t != null ? t.toLocalTime() : null
-                    );
-                    list.add(s);
-                }
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Service service = new Service();
+                service.setId(rs.getInt("id"));
+                service.setName(rs.getString("name"));
+                service.setPrice(rs.getBigDecimal("price"));
+                service.setDes(rs.getString("des"));
+                service.setTime(rs.getTime("time"));
+                services.add(service);
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
-        return list;
+        return services;
     }
 
-    public Service findById(int id) throws SQLException {
-        String sql = "SELECT id, name, price, des, time FROM tblService WHERE id = ?";
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+    // Lấy chi tiết dịch vụ theo ID
+    public Service getById(int id) {
+        String sql = "SELECT * FROM tblService WHERE id = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    Time t = rs.getTime("time");
-                    return new Service(
-                            rs.getInt("id"),
-                            rs.getString("name"),
-                            rs.getBigDecimal("price"),
-                            rs.getString("des"),
-                            t != null ? t.toLocalTime() : null
-                    );
-                }
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                Service service = new Service();
+                service.setId(rs.getInt("id"));
+                service.setName(rs.getString("name"));
+                service.setPrice(rs.getBigDecimal("price"));
+                service.setDes(rs.getString("des"));
+                service.setTime(rs.getTime("time"));
+                return service;
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
         return null;
     }
+
+    // Đếm tổng số dịch vụ theo keyword (cho phân trang)
+    public int countByKeyword(String keyword) {
+        String sql = "SELECT COUNT(*) FROM tblService WHERE name LIKE ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "%" + keyword + "%");
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0;
+    }
+
+    // Tìm kiếm dịch vụ có phân trang
+    public List<Service> searchByNameWithPaging(String keyword, int page, int pageSize) {
+        List<Service> services = new ArrayList<>();
+        int offset = (page - 1) * pageSize;
+        String sql = "SELECT * FROM tblService WHERE name LIKE ? ORDER BY name LIMIT ? OFFSET ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, "%" + keyword + "%");
+            ps.setInt(2, pageSize);
+            ps.setInt(3, offset);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Service service = new Service();
+                service.setId(rs.getInt("id"));
+                service.setName(rs.getString("name"));
+                service.setPrice(rs.getBigDecimal("price"));
+                service.setDes(rs.getString("des"));
+                service.setTime(rs.getTime("time"));
+                services.add(service);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return services;
+    }
 }
+

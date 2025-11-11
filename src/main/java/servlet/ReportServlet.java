@@ -1,77 +1,97 @@
 package servlet;
 
 import DAO.ReportDAO;
-
-import javax.servlet.RequestDispatcher;
 import javax.servlet.ServletException;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import javax.servlet.annotation.WebServlet;
+import javax.servlet.http.*;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.sql.SQLException;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.sql.Date;
+import java.text.SimpleDateFormat;
 import java.util.List;
 import java.util.Map;
 
+@WebServlet("/manager/report")
 public class ReportServlet extends HttpServlet {
-    private final ReportDAO reportDAO = new ReportDAO();
+    private ReportDAO reportDAO = new ReportDAO();
+    private static final int PAGE_SIZE = 20;
 
     @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        String view = req.getParameter("view"); // null|summary|customer|order
-
-        LocalDate today = LocalDate.now();
-        LocalDateTime defaultStart = today.atStartOfDay();
-        LocalDateTime defaultEnd = today.atTime(LocalTime.MAX).withNano(0);
-
-        LocalDateTime start = parseDate(req.getParameter("start"), defaultStart);
-        LocalDateTime end = parseDate(req.getParameter("end"), defaultEnd);
-
-        try {
-            if (view == null || view.equals("summary")) {
-                List<Map<String, Object>> list = reportDAO.getCustomerRevenue(start, end);
-                req.setAttribute("revenueList", list);
-            } else if (view.equals("customer")) {
-                int customerId = Integer.parseInt(req.getParameter("customerId"));
-                List<Map<String, Object>> orders = reportDAO.getCustomerOrders(customerId, start, end);
-                req.setAttribute("orders", orders);
-                req.setAttribute("customerId", customerId);
-            } else if (view.equals("order")) {
-                int orderId = Integer.parseInt(req.getParameter("orderId"));
-                List<Map<String, Object>> items = reportDAO.getOrderLineItems(orderId);
-                BigDecimal total = BigDecimal.ZERO;
-                for (Map<String, Object> item : items) {
-                    BigDecimal price = (BigDecimal) item.get("price");
-                    Integer quantity = (Integer) item.get("quantity");
-                    total = total.add(price.multiply(new BigDecimal(quantity)));
-                }
-                req.setAttribute("orderItems", items);
-                req.setAttribute("orderTotal", total);
-                req.setAttribute("orderId", orderId);
-            }
-        } catch (SQLException e) {
-            throw new ServletException(e);
+    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        // Kiểm tra đăng nhập và phân quyền
+        HttpSession session = request.getSession(false);
+        if (session == null || session.getAttribute("user") == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
         }
 
-        req.setAttribute("start", start.toLocalDate().toString());
-        req.setAttribute("end", end.toLocalDate().toString());
-        RequestDispatcher rd = req.getRequestDispatcher("/report.jsp");
-        rd.forward(req, resp);
+        String role = (String) session.getAttribute("role");
+        if (!"staff".equals(role) && !"admin".equals(role)) {
+            response.sendRedirect(request.getContextPath() + "/customer/home");
+            return;
+        }
+
+        request.getRequestDispatcher("/manager/report.jsp").forward(request, response);
     }
 
-    private LocalDateTime parseDate(String dateStr, LocalDateTime defaultVal) {
-        try {
-            if (dateStr == null || dateStr.isEmpty()) return defaultVal;
-            LocalDate d = LocalDate.parse(dateStr);
-            if (defaultVal.toLocalTime().equals(LocalTime.MAX.withNano(0))) {
-                return d.atTime(23, 59, 59);
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        request.setCharacterEncoding("UTF-8");
+
+
+
+        String startDateStr = request.getParameter("startDate");
+        String endDateStr = request.getParameter("endDate");
+        String pageStr = request.getParameter("page");
+
+        int currentPage = 1;
+        if (pageStr != null && !pageStr.isEmpty()) {
+            try {
+                currentPage = Integer.parseInt(pageStr);
+            } catch (NumberFormatException e) {
+                currentPage = 1;
             }
-            return d.atStartOfDay();
-        } catch (Exception e) {
-            return defaultVal;
         }
+
+        // Validate dates
+        if (startDateStr == null || startDateStr.isEmpty() ||
+            endDateStr == null || endDateStr.isEmpty()) {
+            request.setAttribute("error", "Vui lòng chọn ngày bắt đầu và kết thúc!");
+            request.getRequestDispatcher("/manager/report.jsp").forward(request, response);
+            return;
+        }
+
+        try {
+            Date startDate = Date.valueOf(startDateStr);
+            Date endDate = Date.valueOf(endDateStr);
+
+            if (startDate.after(endDate)) {
+                request.setAttribute("error", "Ngày bắt đầu phải trước ngày kết thúc!");
+                request.getRequestDispatcher("/manager/report.jsp").forward(request, response);
+                return;
+            }
+
+            // Lấy báo cáo
+            List<Map<String, Object>> report = reportDAO.getCustomerRevenue(startDate, endDate, currentPage, PAGE_SIZE);
+            int totalRecords = reportDAO.countCustomersByDateRange(startDate, endDate);
+            int totalPages = (int) Math.ceil((double) totalRecords / PAGE_SIZE);
+
+            // Lấy tổng doanh thu
+            java.math.BigDecimal totalRevenue = reportDAO.getTotalRevenue(startDate, endDate);
+
+            request.setAttribute("report", report);
+            request.setAttribute("startDate", startDateStr);
+            request.setAttribute("endDate", endDateStr);
+            request.setAttribute("currentPage", currentPage);
+            request.setAttribute("totalPages", totalPages);
+            request.setAttribute("totalRecords", totalRecords);
+            request.setAttribute("totalRevenue", totalRevenue);
+
+        } catch (IllegalArgumentException e) {
+            request.setAttribute("error", "Định dạng ngày không hợp lệ!");
+        }
+
+        request.getRequestDispatcher("/manager/report.jsp").forward(request, response);
     }
 }

@@ -2,66 +2,73 @@ package servlet;
 
 import DAO.MemberDAO;
 import model.Member;
-import org.mindrot.jbcrypt.BCrypt;
-
 import javax.servlet.ServletException;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.servlet.http.HttpSession;
+import javax.servlet.annotation.WebServlet;
+import javax.servlet.http.*;
 import java.io.IOException;
-import java.sql.SQLException;
 
+@WebServlet("/login")
 public class LoginServlet extends HttpServlet {
-    private final MemberDAO memberDAO = new MemberDAO();
+    private MemberDAO memberDAO = new MemberDAO();
 
     @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        req.getRequestDispatcher("/login.jsp").forward(req, resp);
-    }
-
-    @Override
-    protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        String username = req.getParameter("username");
-        String password = req.getParameter("password");
-        String target = req.getParameter("target"); // optional redirect target
-
-        try {
-            Member m = memberDAO.findByUsername(username);
-            if (m != null && validatePassword(password, m.getPasswordHash())) {
-                HttpSession session = req.getSession(true);
-                session.setAttribute("userId", m.getId());
-                session.setAttribute("username", m.getUsername());
-                session.setAttribute("name", m.getName());
-                session.setAttribute("role", m.getRole());
-                if (target != null && !target.isEmpty()) {
-                    resp.sendRedirect(target);
-                } else {
-                    // redirect to role-specific home page
-                    if ("admin".equals(m.getRole())) {
-                        resp.sendRedirect(req.getContextPath() + "/managerHome.jsp");
-                    } else {
-                        resp.sendRedirect(req.getContextPath() + "/customerHome.jsp");
-                    }
-                }
-                return;
+    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        // Nếu đã đăng nhập, chuyển về trang tương ứng
+        HttpSession session = request.getSession(false);
+        if (session != null && session.getAttribute("user") != null) {
+            String role = (String) session.getAttribute("role");
+            if ("customer".equals(role)) {
+                response.sendRedirect(request.getContextPath() + "/customer/home");
+            } else if ("staff".equals(role) || "admin".equals(role)) {
+                response.sendRedirect(request.getContextPath() + "/manager/home");
             }
-            req.setAttribute("error", "Sai tài khoản hoặc mật khẩu");
-            req.getRequestDispatcher("/login.jsp").forward(req, resp);
-        } catch (SQLException e) {
-            throw new ServletException(e);
+            return;
         }
+        request.getRequestDispatcher("/index.jsp").forward(request, response);
     }
 
-    private boolean validatePassword(String raw, String stored) {
-        if (stored == null) return false;
-        try {
-            if (stored.startsWith("$2a$") || stored.startsWith("$2b$") || stored.startsWith("$2y$")) {
-                return BCrypt.checkpw(raw, stored);
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        request.setCharacterEncoding("UTF-8");
+        String username = request.getParameter("username");
+        String password = request.getParameter("password");
+
+        // Validate input
+        if (username == null || username.trim().isEmpty() ||
+            password == null || password.trim().isEmpty()) {
+            request.setAttribute("error", "Vui lòng nhập đầy đủ thông tin!");
+            request.getRequestDispatcher("/index.jsp").forward(request, response);
+            return;
+        }
+
+        // Xác thực
+        Member member = memberDAO.login(username.trim(), password);
+
+        if (member != null) {
+            // Tạo session
+            HttpSession session = request.getSession();
+            session.setAttribute("user", member);
+            session.setAttribute("userId", member.getId());
+            session.setAttribute("name", member.getName());
+            session.setAttribute("role", member.getRole());
+            session.setMaxInactiveInterval(3600); // 1 giờ
+
+            // Phân quyền và chuyển hướng
+            if ("customer".equals(member.getRole())) {
+                response.sendRedirect(request.getContextPath() + "/customer/home");
+            } else if ("staff".equals(member.getRole()) || "admin".equals(member.getRole())) {
+                response.sendRedirect(request.getContextPath() + "/manager/home");
+            } else {
+                request.setAttribute("error", "Vai trò không hợp lệ!");
+                request.getRequestDispatcher("/index.jsp").forward(request, response);
             }
-            return stored.equals(raw);
-        } catch (Exception e) {
-            return false;
+        } else {
+            request.setAttribute("error", "Tên đăng nhập hoặc mật khẩu không đúng!");
+            request.setAttribute("username", username);
+            request.getRequestDispatcher("/index.jsp").forward(request, response);
         }
     }
 }
+

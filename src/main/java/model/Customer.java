@@ -1,24 +1,13 @@
 package model;
 
-public class Customer {
-    private int memberId;
-    private String name;
-    private String username;
-    private String email;
-    private String phonenumber;
-    private String address;
+public class Customer extends Member {
+    // Kế thừa id từ Member, không cần thuộc tính thêm
 
-    public int getMemberId() { return memberId; }
-    public void setMemberId(int memberId) { this.memberId = memberId; }
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
-    public String getUsername() { return username; }
-    public void setUsername(String username) { this.username = username; }
-    public String getEmail() { return email; }
-    public void setEmail(String email) { this.email = email; }
-    public String getPhonenumber() { return phonenumber; }
-    public void setPhonenumber(String phonenumber) { this.phonenumber = phonenumber; }
-    public String getAddress() { return address; }
-    public void setAddress(String address) { this.address = address; }
+    public Customer() {
+        super();
+    }
+
+    public Customer(int id, String name, String username, String password, java.sql.Date dob, String address, String email, String phonenumber, String role) {
+        super(id, name, username, password, dob, address, email, phonenumber, role);
+    }
 }
-

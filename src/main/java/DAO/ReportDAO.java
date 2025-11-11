@@ -1,115 +1,165 @@
 package DAO;
 
-import java.math.BigDecimal;
 import java.sql.*;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.math.BigDecimal;
 
 public class ReportDAO extends DAO {
-    public List<Map<String, Object>> getCustomerRevenue(LocalDateTime start, LocalDateTime end) throws SQLException {
-        String sql = "SELECT m.id AS customerId, m.name, " +
-                " SUM( (SELECT COALESCE(SUM(sd.quantity*sd.price),0) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id) + " +
-                "     (SELECT COALESCE(SUM(spd.quantity*spd.price),0) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id) " +
-                " ) AS totalRevenue " +
-                "FROM tblInvoice i " +
-                "JOIN tblOrder o ON o.id = i.tblOrderId " +
-                "JOIN tblCustomer c ON c.tblMemberId = o.tblCustomertblMemberId " +
-                "JOIN tblMember m ON m.id = c.tblMemberId " +
-                "WHERE i.datetime BETWEEN ? AND ? AND i.status <> 'cancelled' " +
-                "GROUP BY m.id, m.name " +
-                "ORDER BY totalRevenue DESC";
-        List<Map<String, Object>> list = new ArrayList<>();
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(start));
-            ps.setTimestamp(2, Timestamp.valueOf(end));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Map<String, Object> row = new HashMap<>();
-                    row.put("customerId", rs.getInt("customerId"));
-                    row.put("customerName", rs.getString("name"));
-                    BigDecimal total = rs.getBigDecimal("totalRevenue");
-                    row.put("totalRevenue", total != null ? total : BigDecimal.ZERO);
-                    list.add(row);
-                }
+
+    // Lấy báo cáo doanh thu khách hàng theo khoảng thời gian
+    public List<Map<String, Object>> getCustomerRevenue(Date startDate, Date endDate, int page, int pageSize) {
+        List<Map<String, Object>> report = new ArrayList<>();
+        int offset = (page - 1) * pageSize;
+
+        String sql = "SELECT " +
+                     "    m.id, " +
+                     "    m.name, " +
+                     "    m.phonenumber, " +
+                     "    m.email, " +
+                     "    COUNT(DISTINCT o.id) as total_orders, " +
+                     "    COALESCE(SUM((SELECT SUM(sd.quantity * sd.price) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id)), 0) + " +
+                     "    COALESCE(SUM((SELECT SUM(spd.quantity * spd.price) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id)), 0) as total_revenue " +
+                     "FROM tblMember m " +
+                     "JOIN tblCustomer c ON m.id = c.tblMemberId " +
+                     "JOIN tblOrder o ON c.tblMemberId = o.tblCustomertblMemberId " +
+                     "JOIN tblInvoice inv ON o.id = inv.tblOrderId " +
+                     "WHERE inv.datetime BETWEEN ? AND ? AND inv.status = 'paid' " +
+                     "GROUP BY m.id, m.name, m.phonenumber, m.email " +
+                     "ORDER BY total_revenue DESC " +
+                     "LIMIT ? OFFSET ?";
+
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, startDate);
+            ps.setDate(2, endDate);
+            ps.setInt(3, pageSize);
+            ps.setInt(4, offset);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> customer = new HashMap<>();
+                customer.put("id", rs.getInt("id"));
+                customer.put("name", rs.getString("name"));
+                customer.put("phonenumber", rs.getString("phonenumber"));
+                customer.put("email", rs.getString("email"));
+                customer.put("totalOrders", rs.getInt("total_orders"));
+                customer.put("totalRevenue", rs.getBigDecimal("total_revenue"));
+                report.add(customer);
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
-        return list;
+        return report;
     }
 
-    public List<Map<String, Object>> getCustomerOrders(int customerId, LocalDateTime start, LocalDateTime end) throws SQLException {
-        String sql = "SELECT o.id, o.datetime, " +
-                " (SELECT COALESCE(SUM(sd.quantity*sd.price),0) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id) + " +
-                " (SELECT COALESCE(SUM(spd.quantity*spd.price),0) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id) AS total " +
-                "FROM tblInvoice i " +
-                "JOIN tblOrder o ON o.id = i.tblOrderId " +
-                "WHERE o.tblCustomertblMemberId = ? AND i.datetime BETWEEN ? AND ? AND i.status <> 'cancelled' " +
-                "ORDER BY o.datetime DESC";
-        List<Map<String, Object>> list = new ArrayList<>();
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+    // Đếm tổng số khách hàng trong khoảng thời gian
+    public int countCustomersByDateRange(Date startDate, Date endDate) {
+        String sql = "SELECT COUNT(DISTINCT m.id) " +
+                     "FROM tblMember m " +
+                     "JOIN tblCustomer c ON m.id = c.tblMemberId " +
+                     "JOIN tblOrder o ON c.tblMemberId = o.tblCustomertblMemberId " +
+                     "JOIN tblInvoice inv ON o.id = inv.tblOrderId " +
+                     "WHERE inv.datetime BETWEEN ? AND ? AND inv.status = 'paid'";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, startDate);
+            ps.setDate(2, endDate);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getInt(1);
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return 0;
+    }
+
+    // Lấy tổng doanh thu trong khoảng thời gian
+    public BigDecimal getTotalRevenue(Date startDate, Date endDate) {
+        String sql = "SELECT " +
+                     "    COALESCE(SUM((SELECT SUM(sd.quantity * sd.price) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id)), 0) + " +
+                     "    COALESCE(SUM((SELECT SUM(spd.quantity * spd.price) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id)), 0) as total_revenue " +
+                     "FROM tblOrder o " +
+                     "JOIN tblInvoice inv ON o.id = inv.tblOrderId " +
+                     "WHERE inv.datetime BETWEEN ? AND ? AND inv.status = 'paid'";
+
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDate(1, startDate);
+            ps.setDate(2, endDate);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                BigDecimal total = rs.getBigDecimal("total_revenue");
+                return total != null ? total : BigDecimal.ZERO;
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return BigDecimal.ZERO;
+    }
+
+    // Lấy chi tiết đơn hàng của khách hàng theo khoảng thời gian
+    public List<Map<String, Object>> getCustomerOrders(int customerId, Date startDate, Date endDate) {
+        List<Map<String, Object>> orders = new ArrayList<>();
+        String sql = "SELECT " +
+                     "    inv.id as invoice_id, " +
+                     "    inv.datetime, " +
+                     "    inv.status, " +
+                     "    o.id as order_id, " +
+                     "    (COALESCE((SELECT SUM(sd.quantity * sd.price) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id), 0) + " +
+                     "     COALESCE((SELECT SUM(spd.quantity * spd.price) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id), 0)) as total_amount " +
+                     "FROM tblInvoice inv " +
+                     "JOIN tblOrder o ON inv.tblOrderId = o.id " +
+                     "WHERE o.tblCustomertblMemberId = ? " +
+                     "AND inv.datetime BETWEEN ? AND ? " +
+                     "ORDER BY inv.datetime DESC";
+
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, customerId);
-            ps.setTimestamp(2, Timestamp.valueOf(start));
-            ps.setTimestamp(3, Timestamp.valueOf(end));
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    Map<String, Object> row = new HashMap<>();
-                    row.put("orderId", rs.getInt("id"));
-                    Timestamp ts = rs.getTimestamp("datetime");
-                    row.put("datetime", ts != null ? ts.toLocalDateTime() : null);
-                    BigDecimal total = rs.getBigDecimal("total");
-                    row.put("total", total != null ? total : BigDecimal.ZERO);
-                    list.add(row);
-                }
+            ps.setDate(2, startDate);
+            ps.setDate(3, endDate);
+            ResultSet rs = ps.executeQuery();
+            while (rs.next()) {
+                Map<String, Object> order = new HashMap<>();
+                order.put("invoiceId", rs.getInt("invoice_id"));
+                order.put("datetime", rs.getTimestamp("datetime"));
+                order.put("status", rs.getString("status"));
+                order.put("orderId", rs.getInt("order_id"));
+                order.put("totalAmount", rs.getBigDecimal("total_amount"));
+                orders.add(order);
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
-        return list;
+        return orders;
     }
 
-    public List<Map<String, Object>> getOrderLineItems(int orderId) throws SQLException {
-        List<Map<String, Object>> items = new ArrayList<>();
-        String sqlService = "SELECT s.name, d.quantity, d.price FROM tblServiceDetail d JOIN tblService s ON s.id = d.tblServiceId WHERE d.tblOrderId = ?";
-        String sqlPart = "SELECT p.name, d.quantity, d.price FROM tblSparePartDetail d JOIN tblSparePart p ON p.id = d.tblSparePartId WHERE d.tblOrderId = ?";
-        try (Connection con = getConnection()) {
-            try (PreparedStatement ps = con.prepareStatement(sqlService)) {
-                ps.setInt(1, orderId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        Map<String, Object> row = new HashMap<>();
-                        row.put("type", "service");
-                        row.put("name", rs.getString(1));
-                        row.put("quantity", rs.getInt(2));
-                        row.put("price", rs.getBigDecimal(3));
-                        items.add(row);
-                    }
-                }
-            }
-            try (PreparedStatement ps = con.prepareStatement(sqlPart)) {
-                ps.setInt(1, orderId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        Map<String, Object> row = new HashMap<>();
-                        row.put("type", "sparepart");
-                        row.put("name", rs.getString(1));
-                        row.put("quantity", rs.getInt(2));
-                        row.put("price", rs.getBigDecimal(3));
-                        items.add(row);
-                    }
-                }
-            }
-        }
-        return items;
-    }
+    // Tính tổng doanh thu của 1 khách hàng
+    public BigDecimal getCustomerTotalRevenue(int customerId, Date startDate, Date endDate) {
+        String sql = "SELECT " +
+                     "    COALESCE(SUM((SELECT SUM(sd.quantity * sd.price) FROM tblServiceDetail sd WHERE sd.tblOrderId = o.id)), 0) + " +
+                     "    COALESCE(SUM((SELECT SUM(spd.quantity * spd.price) FROM tblSparePartDetail spd WHERE spd.tblOrderId = o.id)), 0) as total " +
+                     "FROM tblInvoice inv " +
+                     "JOIN tblOrder o ON inv.tblOrderId = o.id " +
+                     "WHERE o.tblCustomertblMemberId = ? " +
+                     "AND inv.datetime BETWEEN ? AND ? " +
+                     "AND inv.status = 'paid'";
 
-    public Integer getInvoiceIdByOrder(int orderId) throws SQLException {
-        String sql = "SELECT id FROM tblInvoice WHERE tblOrderId = ? ORDER BY datetime DESC LIMIT 1";
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, orderId);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) return rs.getInt(1);
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, customerId);
+            ps.setDate(2, startDate);
+            ps.setDate(3, endDate);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                return rs.getBigDecimal("total");
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
-        return null;
+        return BigDecimal.ZERO;
     }
 }

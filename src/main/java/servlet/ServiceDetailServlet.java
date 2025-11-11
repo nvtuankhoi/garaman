@@ -1,37 +1,45 @@
 package servlet;
 
 import DAO.ServiceDAO;
-
-import javax.servlet.RequestDispatcher;
+import model.Service;
 import javax.servlet.ServletException;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import javax.servlet.annotation.WebServlet;
+import javax.servlet.http.*;
 import java.io.IOException;
-import java.sql.SQLException;
 
+@WebServlet("/customer/service-detail")
 public class ServiceDetailServlet extends HttpServlet {
-    private final ServiceDAO serviceDAO = new ServiceDAO();
+    private ServiceDAO serviceDAO = new ServiceDAO();
 
     @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
-        String idStr = req.getParameter("id");
-        if (idStr == null) {
-            resp.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing id");
+    protected void doGet(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+        // Kiểm tra đăng nhập
+        HttpSession session = request.getSession(false);
+        if (session == null || session.getAttribute("user") == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
             return;
         }
+
+        String idStr = request.getParameter("id");
+        if (idStr == null || idStr.isEmpty()) {
+            response.sendRedirect(request.getContextPath() + "/customer/search");
+            return;
+        }
+
         try {
             int id = Integer.parseInt(idStr);
-            model.Service s = serviceDAO.findById(id);
-            if (s == null) {
-                resp.sendError(HttpServletResponse.SC_NOT_FOUND);
-                return;
+            Service service = serviceDAO.getById(id);
+
+            if (service != null) {
+                request.setAttribute("service", service);
+                request.getRequestDispatcher("/customer/serviceDetail.jsp").forward(request, response);
+            } else {
+                request.setAttribute("error", "Không tìm thấy dịch vụ!");
+                response.sendRedirect(request.getContextPath() + "/customer/search");
             }
-            req.setAttribute("service", s);
-            RequestDispatcher rd = req.getRequestDispatcher("/serviceDetail.jsp");
-            rd.forward(req, resp);
-        } catch (NumberFormatException | SQLException e) {
-            throw new ServletException(e);
+        } catch (NumberFormatException e) {
+            response.sendRedirect(request.getContextPath() + "/customer/search");
         }
     }
 }

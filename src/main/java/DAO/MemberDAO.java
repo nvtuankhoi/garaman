@@ -1,26 +1,61 @@
 package DAO;
 
 import model.Member;
-
 import java.sql.*;
 
 public class MemberDAO extends DAO {
-    public Member findByUsername(String username) throws SQLException {
-        String sql = "SELECT id, name, username, password, role FROM tblMember WHERE username = ?";
-        try (Connection con = getConnection(); PreparedStatement ps = con.prepareStatement(sql)) {
+
+    // Đăng nhập
+    public Member login(String username, String password) {
+        String sql = "SELECT * FROM tblMember WHERE username = ? AND password = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, username);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    Member m = new Member();
-                    m.setId(rs.getInt("id"));
-                    m.setName(rs.getString("name"));
-                    m.setUsername(rs.getString("username"));
-                    m.setPasswordHash(rs.getString("password"));
-                    m.setRole(rs.getString("role"));
-                    return m;
-                }
+            ps.setString(2, password);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                Member member = new Member();
+                member.setId(rs.getInt("id"));
+                member.setName(rs.getString("name"));
+                member.setUsername(rs.getString("username"));
+                member.setPassword(rs.getString("password"));
+                member.setDob(rs.getDate("dob"));
+                member.setAddress(rs.getString("address"));
+                member.setEmail(rs.getString("email"));
+                member.setPhonenumber(rs.getString("phonenumber"));
+                member.setRole(rs.getString("role"));
+                return member;
             }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
+
+    // Lấy thông tin member theo ID
+    public Member getMemberById(int id) {
+        String sql = "SELECT * FROM tblMember WHERE id = ?";
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, id);
+            ResultSet rs = ps.executeQuery();
+            if (rs.next()) {
+                Member member = new Member();
+                member.setId(rs.getInt("id"));
+                member.setName(rs.getString("name"));
+                member.setUsername(rs.getString("username"));
+                member.setPassword(rs.getString("password"));
+                member.setDob(rs.getDate("dob"));
+                member.setAddress(rs.getString("address"));
+                member.setEmail(rs.getString("email"));
+                member.setPhonenumber(rs.getString("phonenumber"));
+                member.setRole(rs.getString("role"));
+                return member;
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
         }
         return null;
     }
 }
+
